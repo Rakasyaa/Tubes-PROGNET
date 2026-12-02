@@ -65,14 +65,17 @@ public class LoginFrame extends JFrame {
         g.weightx = 1.0;
         g.gridx = 0;
 
-        g.gridy = 0; g.insets = new Insets(0, 0, 4, 0);
+        g.gridy = 0;
+        g.insets = new Insets(0, 0, 4, 0);
         card.add(makeLabel("Username"), g);
 
-        g.gridy = 1; g.insets = new Insets(0, 0, 12, 0);
+        g.gridy = 1;
+        g.insets = new Insets(0, 0, 12, 0);
         styleInput(usernameField);
         card.add(usernameField, g);
 
-        g.gridy = 2; g.insets = new Insets(0, 0, 4, 0);
+        g.gridy = 2;
+        g.insets = new Insets(0, 0, 4, 0);
         card.add(makeLabel("Role Pengguna"), g);
 
         ButtonGroup roleGroup = new ButtonGroup();
@@ -84,30 +87,36 @@ public class LoginFrame extends JFrame {
         styleRadio(viewerRadio);
         rolePanel.add(streamerRadio);
         rolePanel.add(viewerRadio);
-        g.gridy = 3; g.insets = new Insets(0, 0, 12, 0);
+        g.gridy = 3;
+        g.insets = new Insets(0, 0, 12, 0);
         card.add(rolePanel, g);
 
-        g.gridy = 4; g.insets = new Insets(0, 0, 4, 0);
+        g.gridy = 4;
+        g.insets = new Insets(0, 0, 4, 0);
         card.add(makeLabel("IP Server (Port 5000 & 5001)"), g);
 
-        g.gridy = 5; g.insets = new Insets(0, 0, 16, 0);
+        g.gridy = 5;
+        g.insets = new Insets(0, 0, 16, 0);
         styleInput(serverIpField);
         card.add(serverIpField, g);
 
         styleButton(connectBtn, GREEN);
         connectBtn.addActionListener(e -> doConnect());
-        g.gridy = 6; g.insets = new Insets(0, 0, 8, 0);
+        g.gridy = 6;
+        g.insets = new Insets(0, 0, 8, 0);
         card.add(connectBtn, g);
 
         styleButton(startServerBtn, PURPLE);
         startServerBtn.addActionListener(e -> startLocalServer());
-        g.gridy = 7; g.insets = new Insets(0, 0, 10, 0);
+        g.gridy = 7;
+        g.insets = new Insets(0, 0, 10, 0);
         card.add(startServerBtn, g);
 
         statusLabel.setForeground(TEXT_MUTED);
         statusLabel.setFont(new Font("SansSerif", Font.PLAIN, 12));
         statusLabel.setHorizontalAlignment(SwingConstants.CENTER);
-        g.gridy = 8; g.insets = new Insets(4, 0, 0, 0);
+        g.gridy = 8;
+        g.insets = new Insets(4, 0, 0, 0);
         card.add(statusLabel, g);
 
         root.add(header, BorderLayout.NORTH);
@@ -115,7 +124,8 @@ public class LoginFrame extends JFrame {
         setContentPane(root);
         getRootPane().setDefaultButton(connectBtn);
 
-        // Gunakan pack() agar tinggi window selalu menyesuaikan konten & DPI scaling Windows
+        // Gunakan pack() agar tinggi window selalu menyesuaikan konten & DPI scaling
+        // Windows
         pack();
         setSize(Math.max(440, getWidth()), getHeight() + 12);
         setLocationRelativeTo(null);
@@ -137,7 +147,8 @@ public class LoginFrame extends JFrame {
         // Koneksi TCP dilakukan di background thread agar GUI Swing (EDT) tidak freeze
         new Thread(() -> {
             MusicClient client = new MusicClient();
-            String error = client.connectAndLogin(host, SocketManager.CONTROL_PORT, SocketManager.AUDIO_PORT, username, role);
+            String error = client.connectAndLogin(host, SocketManager.CONTROL_PORT, SocketManager.AUDIO_PORT, username,
+                    role);
             SwingUtilities.invokeLater(() -> {
                 connectBtn.setEnabled(true);
                 if (error != null) {
@@ -183,8 +194,7 @@ public class LoginFrame extends JFrame {
         field.setCaretColor(TEXT_LIGHT);
         field.setBorder(BorderFactory.createCompoundBorder(
                 BorderFactory.createLineBorder(new Color(60, 60, 80)),
-                new EmptyBorder(8, 10, 8, 10)
-        ));
+                new EmptyBorder(8, 10, 8, 10)));
         field.setFont(new Font("SansSerif", Font.PLAIN, 13));
     }
 
