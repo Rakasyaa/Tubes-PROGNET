@@ -6,46 +6,26 @@
 
     <groupId>com.lovemusic</groupId>
     <artifactId>love-music</artifactId>
-    <version>1.0.0-SNAPSHOT</version>
+    <version>1.0.0</version>
     <packaging>jar</packaging>
-
     <name>LOVE MUSIC</name>
-    <description>Live Music Streaming &amp; Real-Time Chat Desktop Application using Java TCP Socket, Multithreading, and Streams</description>
 
     <properties>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
-        <!-- Kompatibel dengan JDK 17, 21, dan 24 -->
         <maven.compiler.release>17</maven.compiler.release>
-        <junit.version>5.10.2</junit.version>
-        <gson.version>2.10.1</gson.version>
-        <jlayer.version>1.0.1.4</jlayer.version>
     </properties>
 
     <dependencies>
-        <!-- JSON Serialization untuk Control & Chat payload (digunakan mulai Tahap 4) -->
-        <dependency>
-            <groupId>com.google.code.gson</groupId>
-            <artifactId>gson</artifactId>
-            <version>${gson.version}</version>
-        </dependency>
-
-        <!-- MP3 Decoder untuk File Audio Streaming (digunakan mulai Tahap 5) -->
+        <!-- MP3 Decoder untuk File Audio Streaming -->
         <dependency>
             <groupId>javazoom</groupId>
             <artifactId>jlayer</artifactId>
-            <version>${jlayer.version}</version>
-        </dependency>
-
-        <!-- JUnit 5 untuk Unit & Integration Testing -->
-        <dependency>
-            <groupId>org.junit.jupiter</groupId>
-            <artifactId>junit-jupiter</artifactId>
-            <version>${junit.version}</version>
-            <scope>test</scope>
+            <version>1.0.1</version>
         </dependency>
     </dependencies>
 
     <build>
+        <sourceDirectory>src</sourceDirectory>
         <plugins>
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
@@ -55,32 +35,12 @@
                     <release>${maven.compiler.release}</release>
                 </configuration>
             </plugin>
-
-            <plugin>
-                <groupId>org.apache.maven.plugins</groupId>
-                <artifactId>maven-surefire-plugin</artifactId>
-                <version>3.2.5</version>
-            </plugin>
-
             <plugin>
                 <groupId>org.codehaus.mojo</groupId>
                 <artifactId>exec-maven-plugin</artifactId>
                 <version>3.2.0</version>
                 <configuration>
-                    <mainClass>com.lovemusic.Main</mainClass>
-                </configuration>
-            </plugin>
-
-            <plugin>
-                <groupId>org.apache.maven.plugins</groupId>
-                <artifactId>maven-jar-plugin</artifactId>
-                <version>3.4.1</version>
-                <configuration>
-                    <archive>
-                        <manifest>
-                            <mainClass>com.lovemusic.Main</mainClass>
-                        </manifest>
-                    </archive>
+                    <mainClass>Main</mainClass>
                 </configuration>
             </plugin>
         </plugins>
