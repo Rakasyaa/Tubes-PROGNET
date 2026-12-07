@@ -9,141 +9,187 @@ import network.PacketCodec;
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
 import javax.swing.filechooser.FileNameExtensionFilter;
+import javax.swing.text.*;
 import java.awt.*;
+import java.awt.datatransfer.DataFlavor;
+import java.awt.dnd.*;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
 import java.io.File;
+import java.util.List;
 import java.util.Map;
 
 /**
- * Halaman Livestreamer: memilih Music Mode (MP3/WAV) atau Microphone Mode,
- * Start/Stop Live, melihat jumlah Viewer, dan berinteraksi di Live Chat.
+ * Halaman Livestreamer modern LOVE MUSIC:
+ * - Live Audio Visualizer real-time (bereaksi terhadap PCM musik/mic)
+ * - Mode Music (MP3/WAV + Drag & Drop) & Microphone
+ * - Start/Stop Live, Quick Mute/Unmute, Live Duration Timer, Copy Room ID
+ * - Live Chat berwarna + Windowed / Fullscreen (F11)
  */
 public class StreamerFrame extends JFrame {
     private final MusicClient client;
     private final String roomId;
     private final AudioCapture audioCapture = new AudioCapture();
 
-    private final JLabel liveBadge = new JLabel(" STANDBY ");
-    private final JLabel viewerCountLabel = new JLabel("Viewers: 0");
-    private final JLabel trackLabel = new JLabel("Belum memilih file musik");
-    private final JRadioButton musicModeRadio = new JRadioButton("Music Mode (MP3 / WAV)", true);
-    private final JRadioButton micModeRadio = new JRadioButton("Microphone Mode");
-    private final JButton browseBtn = new JButton("Browse Music");
-    private final JButton startBtn = new JButton("Start Live");
-    private final JButton stopBtn = new JButton("Stop Live");
-    private final JTextArea chatArea = new JTextArea();
-    private final JTextField chatInput = new JTextField();
+    private final ModernUI.PillBadge liveBadge = new ModernUI.PillBadge("STANDBY", ModernUI.BG_INPUT, ModernUI.TEXT_MUTED);
+    private final JLabel timerLabel = ModernUI.label("00:00:00", Font.BOLD, 12, ModernUI.TEXT_MUTED);
+    private final ModernUI.PillBadge viewerBadge = new ModernUI.PillBadge("0 Viewers", new Color(22, 65, 42), ModernUI.GREEN);
+    private final ModernUI.VisualizerPanel visualizer = new ModernUI.VisualizerPanel();
 
+    private final ModernUI.RoundedButton musicModeBtn = new ModernUI.RoundedButton("Music File", ModernUI.PURPLE, 10);
+    private final ModernUI.RoundedButton micModeBtn = new ModernUI.RoundedButton("Microphone", ModernUI.BG_INPUT, 10);
+    private final ModernUI.RoundedButton browseBtn = new ModernUI.RoundedButton("Browse MP3 / WAV", ModernUI.PURPLE_DARK, 10);
+    private final JLabel trackLabel = ModernUI.label("Drop file MP3/WAV ke sini atau klik Browse", Font.PLAIN, 12, ModernUI.TEXT_MUTED);
+
+    private final ModernUI.RoundedButton startBtn = new ModernUI.RoundedButton("Start Live", ModernUI.GREEN, 12);
+    private final ModernUI.RoundedButton stopBtn = new ModernUI.RoundedButton("Stop Live", ModernUI.RED, 12);
+    private final ModernUI.RoundedButton muteBtn = new ModernUI.RoundedButton("Mute Audio", ModernUI.BG_INPUT, 10);
+
+    private final JTextPane chatPane = new JTextPane();
+    private final ModernUI.RoundedTextField chatInput = new ModernUI.RoundedTextField("Ketik balasan ke penonton...");
+
+    private boolean musicMode = true;
     private File selectedFile;
+    private long liveStartedAt = 0;
+    private final Timer liveClockTimer;
 
-    public StreamerFrame(MusicClient client, String roomId, String roomTitle) {
+    public StreamerFrame(MusicClient client, String roomId, String roomTitle, JFrame previousFrame) {
         this.client = client;
         this.roomId = roomId;
 
-        setTitle("LOVE MUSIC - Livestreamer | " + roomTitle);
-        setSize(860, 520);
+        setTitle("LOVE MUSIC - Studio | " + roomTitle);
+        setMinimumSize(new Dimension(840, 540));
+        setSize(980, 620);
         setLocationRelativeTo(null);
+        setResizable(true);
         setDefaultCloseOperation(JFrame.DO_NOTHING_ON_CLOSE);
 
-        JPanel root = new JPanel(new BorderLayout(12, 12));
-        root.setBackground(LoginFrame.BG_DARK);
-        root.setBorder(new EmptyBorder(16, 18, 16, 18));
+        audioCapture.setLevelListener(visualizer::setLevel);
 
-        // Header
-        JPanel header = new JPanel(new BorderLayout(12, 0));
-        header.setBackground(LoginFrame.BG_CARD);
-        header.setBorder(new EmptyBorder(12, 16, 12, 16));
+        liveClockTimer = new Timer(1000, e -> {
+            if (liveStartedAt > 0) {
+                long sec = (System.currentTimeMillis() - liveStartedAt) / 1000;
+                timerLabel.setText(String.format("%02d:%02d:%02d", sec / 3600, (sec % 3600) / 60, sec % 60));
+            }
+        });
 
-        JLabel titleLabel = new JLabel(roomTitle + "  [" + roomId + "]");
-        titleLabel.setForeground(LoginFrame.TEXT_LIGHT);
-        titleLabel.setFont(new Font("SansSerif", Font.BOLD, 17));
+        JPanel root = new JPanel(new BorderLayout(14, 14));
+        root.setBackground(ModernUI.BG_DARK);
+        root.setBorder(new EmptyBorder(16, 20, 16, 20));
 
-        JPanel rightHeader = new JPanel(new FlowLayout(FlowLayout.RIGHT, 12, 0));
-        rightHeader.setBackground(LoginFrame.BG_CARD);
+        // Top Bar
+        ModernUI.RoundedPanel header = new ModernUI.RoundedPanel(16, ModernUI.BG_CARD, ModernUI.BORDER);
+        header.setLayout(new BorderLayout(12, 0));
+        header.setBorder(new EmptyBorder(12, 18, 12, 18));
 
-        liveBadge.setOpaque(true);
-        liveBadge.setBackground(LoginFrame.BG_INPUT);
-        liveBadge.setForeground(LoginFrame.TEXT_MUTED);
-        liveBadge.setFont(new Font("SansSerif", Font.BOLD, 12));
-        liveBadge.setBorder(new EmptyBorder(4, 10, 4, 10));
+        JPanel leftHead = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 0));
+        leftHead.setOpaque(false);
+        JLabel titleLbl = ModernUI.label(roomTitle, Font.BOLD, 17, ModernUI.TEXT_LIGHT);
+        ModernUI.RoundedButton copyIdBtn = new ModernUI.RoundedButton(roomId + " (Copy)", ModernUI.BG_INPUT, 10);
+        copyIdBtn.setFont(ModernUI.font(Font.BOLD, 11));
+        copyIdBtn.setBorder(new EmptyBorder(5, 10, 5, 10));
+        copyIdBtn.addActionListener(e -> {
+            ModernUI.copyToClipboard(roomId);
+            appendSystem("Room ID " + roomId + " disalin ke clipboard.");
+        });
+        leftHead.add(titleLbl);
+        leftHead.add(copyIdBtn);
 
-        viewerCountLabel.setForeground(LoginFrame.GREEN);
-        viewerCountLabel.setFont(new Font("SansSerif", Font.BOLD, 13));
-
-        JButton endRoomBtn = new JButton("End Room");
-        LoginFrame.styleButton(endRoomBtn, LoginFrame.RED);
+        JPanel rightHead = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
+        rightHead.setOpaque(false);
+        ModernUI.RoundedButton fsBtn = new ModernUI.RoundedButton("Fullscreen (F11)", ModernUI.BG_INPUT, 10);
+        fsBtn.setFont(ModernUI.font(Font.BOLD, 11));
+        fsBtn.setBorder(new EmptyBorder(7, 12, 7, 12));
+        ModernUI.RoundedButton endRoomBtn = new ModernUI.RoundedButton("End Room", ModernUI.RED, 10);
+        endRoomBtn.setFont(ModernUI.font(Font.BOLD, 11));
+        endRoomBtn.setBorder(new EmptyBorder(7, 12, 7, 12));
         endRoomBtn.addActionListener(e -> endRoomAndBackHome());
 
-        rightHeader.add(liveBadge);
-        rightHeader.add(viewerCountLabel);
-        rightHeader.add(endRoomBtn);
+        rightHead.add(liveBadge);
+        rightHead.add(timerLabel);
+        rightHead.add(viewerBadge);
+        rightHead.add(fsBtn);
+        rightHead.add(endRoomBtn);
 
-        header.add(titleLabel, BorderLayout.WEST);
-        header.add(rightHeader, BorderLayout.EAST);
+        header.add(leftHead, BorderLayout.WEST);
+        header.add(rightHead, BorderLayout.EAST);
 
-        // Panel Kiri: Audio Controls
-        JPanel audioPanel = new JPanel(new GridBagLayout());
-        audioPanel.setBackground(LoginFrame.BG_CARD);
-        audioPanel.setBorder(new EmptyBorder(16, 16, 16, 16));
-        audioPanel.setPreferredSize(new Dimension(340, 0));
+        // Panel Kiri: Studio Audio Controls
+        ModernUI.RoundedPanel studioCard = new ModernUI.RoundedPanel(16, ModernUI.BG_CARD, ModernUI.BORDER);
+        studioCard.setLayout(new GridBagLayout());
+        studioCard.setBorder(new EmptyBorder(18, 18, 18, 18));
+        studioCard.setPreferredSize(new Dimension(370, 0));
+        enableFileDrop(studioCard);
 
         GridBagConstraints g = new GridBagConstraints();
         g.fill = GridBagConstraints.HORIZONTAL;
         g.weightx = 1.0;
         g.gridx = 0;
 
-        JLabel secTitle = new JLabel("Sumber Audio Siaran");
-        secTitle.setForeground(LoginFrame.PURPLE);
-        secTitle.setFont(new Font("SansSerif", Font.BOLD, 15));
-        g.gridy = 0; g.insets = new Insets(0, 0, 12, 0);
-        audioPanel.add(secTitle, g);
-
-        ButtonGroup modeGroup = new ButtonGroup();
-        modeGroup.add(musicModeRadio);
-        modeGroup.add(micModeRadio);
-        LoginFrame.styleRadio(musicModeRadio);
-        LoginFrame.styleRadio(micModeRadio);
-        musicModeRadio.addActionListener(e -> updateModeUI());
-        micModeRadio.addActionListener(e -> updateModeUI());
+        // Visualizer Card
+        ModernUI.RoundedPanel vizWrap = new ModernUI.RoundedPanel(14, ModernUI.BG_SURFACE, new Color(34, 24, 58), ModernUI.BORDER);
+        vizWrap.setLayout(new BorderLayout(0, 6));
+        vizWrap.setBorder(new EmptyBorder(12, 12, 10, 12));
+        vizWrap.add(ModernUI.label("LIVE AUDIO MONITOR", Font.BOLD, 11, ModernUI.TEXT_MUTED), BorderLayout.NORTH);
+        vizWrap.add(visualizer, BorderLayout.CENTER);
+        g.gridy = 0; g.insets = new Insets(0, 0, 16, 0);
+        studioCard.add(vizWrap, g);
 
         g.gridy = 1; g.insets = new Insets(0, 0, 6, 0);
-        audioPanel.add(musicModeRadio, g);
+        studioCard.add(ModernUI.label("Sumber Audio", Font.BOLD, 12, ModernUI.TEXT_MUTED), g);
+
+        JPanel modeRow = new JPanel(new GridLayout(1, 2, 8, 0));
+        modeRow.setOpaque(false);
+        musicModeBtn.addActionListener(e -> setAudioMode(true));
+        micModeBtn.addActionListener(e -> setAudioMode(false));
+        modeRow.add(musicModeBtn);
+        modeRow.add(micModeBtn);
         g.gridy = 2; g.insets = new Insets(0, 0, 14, 0);
-        audioPanel.add(micModeRadio, g);
+        studioCard.add(modeRow, g);
 
-        LoginFrame.styleButton(browseBtn, LoginFrame.PURPLE);
+        // Track / Drop box
+        ModernUI.RoundedPanel fileBox = new ModernUI.RoundedPanel(12, ModernUI.BG_SURFACE, ModernUI.BORDER);
+        fileBox.setLayout(new BorderLayout(0, 8));
+        fileBox.setBorder(new EmptyBorder(12, 12, 12, 12));
         browseBtn.addActionListener(e -> browseMusicFile());
-        g.gridy = 3; g.insets = new Insets(0, 0, 10, 0);
-        audioPanel.add(browseBtn, g);
+        fileBox.add(browseBtn, BorderLayout.NORTH);
+        fileBox.add(trackLabel, BorderLayout.CENTER);
+        g.gridy = 3; g.insets = new Insets(0, 0, 18, 0);
+        studioCard.add(fileBox, g);
 
-        trackLabel.setForeground(LoginFrame.TEXT_LIGHT);
-        trackLabel.setFont(new Font("SansSerif", Font.PLAIN, 12));
-        g.gridy = 4; g.insets = new Insets(0, 0, 20, 0);
-        audioPanel.add(trackLabel, g);
-
-        LoginFrame.styleButton(startBtn, LoginFrame.GREEN);
+        // Start / Stop + Mute
+        JPanel liveCtrlRow = new JPanel(new GridLayout(1, 2, 8, 0));
+        liveCtrlRow.setOpaque(false);
         startBtn.addActionListener(e -> startLive());
-        g.gridy = 5; g.insets = new Insets(0, 0, 8, 0);
-        audioPanel.add(startBtn, g);
-
-        LoginFrame.styleButton(stopBtn, LoginFrame.RED);
         stopBtn.setEnabled(false);
         stopBtn.addActionListener(e -> stopLive());
-        g.gridy = 6; g.insets = new Insets(0, 0, 0, 0);
-        audioPanel.add(stopBtn, g);
+        liveCtrlRow.add(startBtn);
+        liveCtrlRow.add(stopBtn);
+        g.gridy = 4; g.insets = new Insets(0, 0, 10, 0);
+        studioCard.add(liveCtrlRow, g);
+
+        muteBtn.setEnabled(false);
+        muteBtn.addActionListener(e -> toggleMute());
+        g.gridy = 5; g.insets = new Insets(0, 0, 0, 0);
+        studioCard.add(muteBtn, g);
+
+        // Spacer bawah agar konten tetap rapi di atas saat layar fullscreen tinggi
+        g.gridy = 6; g.weighty = 1.0;
+        JPanel spacer = new JPanel();
+        spacer.setOpaque(false);
+        studioCard.add(spacer, g);
 
         // Panel Kanan: Live Chat
-        JPanel chatPanel = buildChatPanel();
+        JPanel chatCard = buildChatCard();
 
         root.add(header, BorderLayout.NORTH);
-        root.add(audioPanel, BorderLayout.WEST);
-        root.add(chatPanel, BorderLayout.CENTER);
+        root.add(studioCard, BorderLayout.WEST);
+        root.add(chatCard, BorderLayout.CENTER);
         setContentPane(root);
 
         addWindowListener(new WindowAdapter() {
             @Override public void windowClosing(WindowEvent e) {
-                audioCapture.stop();
+                cleanup();
                 client.leaveRoom();
                 client.disconnect();
                 dispose();
@@ -151,60 +197,94 @@ public class StreamerFrame extends JFrame {
             }
         });
 
+        ModernUI.inheritWindowMode(previousFrame, this);
+        ModernUI.bindFullscreen(this, fsBtn);
+
         client.setPacketListener(p -> SwingUtilities.invokeLater(() -> handlePacket(p)));
         client.setDisconnectListener(() -> SwingUtilities.invokeLater(() -> {
-            audioCapture.stop();
+            cleanup();
             JOptionPane.showMessageDialog(this, "Koneksi ke server terputus.");
+            LoginFrame login = new LoginFrame(this);
             dispose();
-            new LoginFrame().setVisible(true);
+            login.setVisible(true);
         }));
     }
 
-    private JPanel buildChatPanel() {
-        JPanel panel = new JPanel(new BorderLayout(8, 8));
-        panel.setBackground(LoginFrame.BG_CARD);
-        panel.setBorder(new EmptyBorder(14, 14, 14, 14));
+    private JPanel buildChatCard() {
+        ModernUI.RoundedPanel card = new ModernUI.RoundedPanel(16, ModernUI.BG_CARD, ModernUI.BORDER);
+        card.setLayout(new BorderLayout(10, 10));
+        card.setBorder(new EmptyBorder(16, 18, 16, 18));
 
-        JLabel title = new JLabel("Live Chat");
-        title.setForeground(LoginFrame.GREEN);
-        title.setFont(new Font("SansSerif", Font.BOLD, 15));
+        JPanel chatHeader = new JPanel(new BorderLayout());
+        chatHeader.setOpaque(false);
+        chatHeader.add(ModernUI.label("Live Chat", Font.BOLD, 15, ModernUI.TEXT_LIGHT), BorderLayout.WEST);
+        ModernUI.RoundedButton clearBtn = new ModernUI.RoundedButton("Clear", ModernUI.BG_INPUT, 8);
+        clearBtn.setFont(ModernUI.font(Font.BOLD, 11));
+        clearBtn.setBorder(new EmptyBorder(5, 10, 5, 10));
+        clearBtn.addActionListener(e -> chatPane.setText(""));
+        chatHeader.add(clearBtn, BorderLayout.EAST);
 
-        chatArea.setEditable(false);
-        chatArea.setLineWrap(true);
-        chatArea.setWrapStyleWord(true);
-        chatArea.setBackground(LoginFrame.BG_DARK);
-        chatArea.setForeground(LoginFrame.TEXT_LIGHT);
-        chatArea.setFont(new Font("SansSerif", Font.PLAIN, 13));
-        chatArea.setBorder(new EmptyBorder(8, 8, 8, 8));
+        chatPane.setEditable(false);
+        chatPane.setBackground(ModernUI.BG_SURFACE);
+        chatPane.setForeground(ModernUI.TEXT_LIGHT);
+        chatPane.setFont(ModernUI.font(Font.PLAIN, 13));
+        chatPane.setBorder(new EmptyBorder(10, 12, 10, 12));
 
-        JScrollPane scroll = new JScrollPane(chatArea);
-        scroll.setBorder(BorderFactory.createLineBorder(new Color(45, 45, 62)));
+        JScrollPane scroll = new JScrollPane(chatPane);
+        ModernUI.styleScrollPane(scroll);
 
         JPanel inputRow = new JPanel(new BorderLayout(8, 0));
-        inputRow.setBackground(LoginFrame.BG_CARD);
-        LoginFrame.styleInput(chatInput);
+        inputRow.setOpaque(false);
         chatInput.addActionListener(e -> sendChat());
-
-        JButton sendBtn = new JButton("Send");
-        LoginFrame.styleButton(sendBtn, LoginFrame.PURPLE);
+        ModernUI.RoundedButton sendBtn = new ModernUI.RoundedButton("Send", ModernUI.PURPLE, 12);
         sendBtn.addActionListener(e -> sendChat());
-
         inputRow.add(chatInput, BorderLayout.CENTER);
         inputRow.add(sendBtn, BorderLayout.EAST);
 
-        panel.add(title, BorderLayout.NORTH);
-        panel.add(scroll, BorderLayout.CENTER);
-        panel.add(inputRow, BorderLayout.SOUTH);
-        return panel;
+        card.add(chatHeader, BorderLayout.NORTH);
+        card.add(scroll, BorderLayout.CENTER);
+        card.add(inputRow, BorderLayout.SOUTH);
+        return card;
     }
 
-    private void updateModeUI() {
-        boolean isMusic = musicModeRadio.isSelected();
-        browseBtn.setEnabled(isMusic && !audioCapture.isRunning());
+    /** Memungkinkan user drag-and-drop file MP3/WAV langsung ke panel studio. */
+    private void enableFileDrop(JComponent target) {
+        new DropTarget(target, new DropTargetAdapter() {
+            @Override @SuppressWarnings("unchecked")
+            public void drop(DropTargetDropEvent dtde) {
+                if (audioCapture.isRunning()) return;
+                try {
+                    dtde.acceptDrop(DnDConstants.ACTION_COPY);
+                    List<File> files = (List<File>) dtde.getTransferable().getTransferData(DataFlavor.javaFileListFlavor);
+                    if (!files.isEmpty()) {
+                        File f = files.get(0);
+                        String n = f.getName().toLowerCase();
+                        if (n.endsWith(".mp3") || n.endsWith(".wav")) {
+                            selectedFile = f;
+                            setAudioMode(true);
+                            trackLabel.setText("Lagu: " + f.getName());
+                            trackLabel.setForeground(ModernUI.TEXT_LIGHT);
+                        } else {
+                            appendSystem("Format file tidak didukung. Gunakan .mp3 atau .wav.");
+                        }
+                    }
+                } catch (Exception ignored) {}
+            }
+        });
+    }
+
+    private void setAudioMode(boolean isMusic) {
+        if (audioCapture.isRunning()) return;
+        this.musicMode = isMusic;
+        musicModeBtn.setBaseColor(isMusic ? ModernUI.PURPLE : ModernUI.BG_INPUT);
+        micModeBtn.setBaseColor(!isMusic ? ModernUI.PURPLE : ModernUI.BG_INPUT);
+        browseBtn.setEnabled(isMusic);
         if (!isMusic) {
-            trackLabel.setText("Sumber: Live Microphone");
+            trackLabel.setText("Sumber: Live Microphone perangkat ini");
+            trackLabel.setForeground(ModernUI.GREEN);
         } else {
-            trackLabel.setText(selectedFile != null ? "Lagu: " + selectedFile.getName() : "Belum memilih file musik");
+            trackLabel.setText(selectedFile != null ? "Lagu: " + selectedFile.getName() : "Drop file MP3/WAV ke sini atau klik Browse");
+            trackLabel.setForeground(selectedFile != null ? ModernUI.TEXT_LIGHT : ModernUI.TEXT_MUTED);
         }
     }
 
@@ -214,23 +294,24 @@ public class StreamerFrame extends JFrame {
         if (chooser.showOpenDialog(this) == JFileChooser.APPROVE_OPTION) {
             selectedFile = chooser.getSelectedFile();
             trackLabel.setText("Lagu: " + selectedFile.getName());
+            trackLabel.setForeground(ModernUI.TEXT_LIGHT);
         }
     }
 
     private void startLive() {
-        boolean isMusic = musicModeRadio.isSelected();
-        if (isMusic && selectedFile == null) {
-            JOptionPane.showMessageDialog(this, "Pilih file musik (.mp3 atau .wav) terlebih dahulu.");
+        if (musicMode && selectedFile == null) {
+            JOptionPane.showMessageDialog(this, "Pilih atau drop file musik (.mp3 / .wav) terlebih dahulu.");
             return;
         }
+        String trackTitle = musicMode ? selectedFile.getName() : "Live Microphone (" + client.getUser().username + ")";
+        String sourceType = musicMode ? "MUSIC" : "MICROPHONE";
 
-        String trackTitle = isMusic ? selectedFile.getName() : "Live Microphone (" + client.getUser().username + ")";
-        String sourceType = isMusic ? "MUSIC" : "MICROPHONE";
-
+        audioCapture.setMuted(false);
         client.startStream(trackTitle, sourceType);
         setLiveUI(true);
+        appendSystem("Siaran dimulai (" + sourceType + "): " + trackTitle);
 
-        if (isMusic) {
+        if (musicMode) {
             audioCapture.startFile(
                     selectedFile,
                     client::sendAudio,
@@ -260,22 +341,51 @@ public class StreamerFrame extends JFrame {
         setLiveUI(false);
     }
 
+    private void toggleMute() {
+        boolean next = !audioCapture.isMuted();
+        audioCapture.setMuted(next);
+        muteBtn.setText(next ? "Unmute Audio" : "Mute Audio");
+        muteBtn.setBaseColor(next ? new Color(180, 120, 20) : ModernUI.BG_INPUT);
+        appendSystem(next ? "Audio siaran di-mute sementara." : "Audio siaran aktif kembali.");
+    }
+
     private void setLiveUI(boolean live) {
-        liveBadge.setText(live ? " LIVE " : " STANDBY ");
-        liveBadge.setBackground(live ? LoginFrame.GREEN : LoginFrame.BG_INPUT);
-        liveBadge.setForeground(live ? Color.BLACK : LoginFrame.TEXT_MUTED);
+        if (live) {
+            liveBadge.setPillStyle("● LIVE", ModernUI.GREEN, Color.BLACK);
+            liveStartedAt = System.currentTimeMillis();
+            timerLabel.setText("00:00:00");
+            timerLabel.setForeground(ModernUI.GREEN);
+            liveClockTimer.start();
+        } else {
+            liveBadge.setPillStyle("STANDBY", ModernUI.BG_INPUT, ModernUI.TEXT_MUTED);
+            liveClockTimer.stop();
+            liveStartedAt = 0;
+            timerLabel.setText("00:00:00");
+            timerLabel.setForeground(ModernUI.TEXT_MUTED);
+            visualizer.setLevel(0f);
+        }
         startBtn.setEnabled(!live);
         stopBtn.setEnabled(live);
-        musicModeRadio.setEnabled(!live);
-        micModeRadio.setEnabled(!live);
-        browseBtn.setEnabled(!live && musicModeRadio.isSelected());
+        muteBtn.setEnabled(live);
+        muteBtn.setText("Mute Audio");
+        muteBtn.setBaseColor(ModernUI.BG_INPUT);
+        musicModeBtn.setEnabled(!live);
+        micModeBtn.setEnabled(!live);
+        browseBtn.setEnabled(!live && musicMode);
     }
 
     private void endRoomAndBackHome() {
-        audioCapture.stop();
+        cleanup();
         client.leaveRoom();
+        HomeFrame home = new HomeFrame(client, this);
         dispose();
-        new HomeFrame(client).setVisible(true);
+        home.setVisible(true);
+    }
+
+    private void cleanup() {
+        liveClockTimer.stop();
+        visualizer.dispose();
+        audioCapture.stop();
     }
 
     private void sendChat() {
@@ -288,21 +398,35 @@ public class StreamerFrame extends JFrame {
 
     private void handlePacket(Packet packet) {
         switch (packet.type) {
-            case CHAT -> {
-                ChatMessage msg = ChatMessage.fromJson(packet.getPayloadText());
-                chatArea.append(msg.formatDisplay() + "\n");
-                chatArea.setCaretPosition(chatArea.getDocument().getLength());
-            }
+            case CHAT -> appendChat(ChatMessage.fromJson(packet.getPayloadText()));
             case VIEWER_COUNT -> {
                 Map<String, String> m = PacketCodec.parseJson(packet.getPayloadText());
-                viewerCountLabel.setText("Viewers: " + m.getOrDefault("count", "0"));
+                viewerBadge.setText(m.getOrDefault("count", "0") + " Viewers");
             }
             default -> {}
         }
     }
 
+    private void appendChat(ChatMessage msg) {
+        boolean isMe = client.getUser() != null && client.getUser().username.equals(msg.username);
+        appendStyled("[" + msg.timestamp + "] ", ModernUI.TEXT_MUTED, false, false);
+        appendStyled(msg.username + ": ", isMe ? ModernUI.GREEN : ModernUI.PURPLE, true, false);
+        appendStyled(msg.message + "\n", ModernUI.TEXT_LIGHT, false, false);
+    }
+
     private void appendSystem(String text) {
-        chatArea.append("[SYSTEM] " + text + "\n");
-        chatArea.setCaretPosition(chatArea.getDocument().getLength());
+        appendStyled("• " + text + "\n", ModernUI.TEXT_MUTED, false, true);
+    }
+
+    private void appendStyled(String text, Color color, boolean bold, boolean italic) {
+        StyledDocument doc = chatPane.getStyledDocument();
+        SimpleAttributeSet attr = new SimpleAttributeSet();
+        StyleConstants.setForeground(attr, color);
+        StyleConstants.setBold(attr, bold);
+        StyleConstants.setItalic(attr, italic);
+        try {
+            doc.insertString(doc.getLength(), text, attr);
+            chatPane.setCaretPosition(doc.getLength());
+        } catch (BadLocationException ignored) {}
     }
 }

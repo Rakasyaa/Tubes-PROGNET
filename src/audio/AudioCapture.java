@@ -15,6 +15,12 @@ public class AudioCapture {
     private final AtomicBoolean running = new AtomicBoolean(false);
     private final AtomicInteger sequence = new AtomicInteger(0);
     private Thread captureThread;
+    private volatile boolean muted = false;
+    private volatile Consumer<Float> levelListener;
+
+    public void setMuted(boolean muted) { this.muted = muted; }
+    public boolean isMuted() { return muted; }
+    public void setLevelListener(Consumer<Float> listener) { this.levelListener = listener; }
 
     /** Memulai streaming dari file musik (MP3/WAV). */
     public void startFile(File file, Consumer<byte[]> onPayloadReady, Runnable onFinished, Consumer<String> onError) {
@@ -61,9 +67,13 @@ public class AudioCapture {
 
     /** Membungkus chunk PCM dengan header sequence number 4 byte: [int seq][pcm bytes]. */
     private byte[] wrapWithSequence(byte[] pcm) {
-        byte[] payload = new byte[4 + pcm.length];
+        byte[] data = muted ? new byte[pcm.length] : pcm;
+        if (levelListener != null) {
+            levelListener.accept(muted ? 0f : AudioBuffer.computeLevel(data));
+        }
+        byte[] payload = new byte[4 + data.length];
         ByteBuffer.wrap(payload).putInt(sequence.incrementAndGet());
-        System.arraycopy(pcm, 0, payload, 4, pcm.length);
+        System.arraycopy(data, 0, payload, 4, data.length);
         return payload;
     }
 
@@ -73,6 +83,7 @@ public class AudioCapture {
 
     public void stop() {
         running.set(false);
+        if (levelListener != null) levelListener.accept(0f);
         if (captureThread != null) {
             captureThread.interrupt();
             try { captureThread.join(1000); } catch (InterruptedException ignored) {}

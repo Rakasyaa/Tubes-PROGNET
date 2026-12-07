@@ -47,4 +47,17 @@ public class AudioBuffer {
     public void clear() {
         queue.clear();
     }
+
+    /** Menghitung level amplitudo (0.0 - 1.0) dari chunk PCM 16-bit Little Endian untuk visualizer. */
+    public static float computeLevel(byte[] pcm) {
+        if (pcm == null || pcm.length < 2) return 0f;
+        long sum = 0;
+        int samples = pcm.length / 2;
+        for (int i = 0; i + 1 < pcm.length; i += 2) {
+            int s = (short) ((pcm[i] & 0xFF) | (pcm[i + 1] << 8));
+            sum += (long) s * s;
+        }
+        double rms = Math.sqrt(sum / (double) samples) / 32768.0;
+        return (float) Math.min(1.0, rms * 3.0);
+    }
 }

@@ -18,6 +18,9 @@ public class AudioPlayer implements Runnable {
     private final AtomicBoolean running = new AtomicBoolean(false);
     private volatile SourceDataLine line;
     private volatile float volume = 0.85f; // 0.0 - 1.0
+    private volatile Consumer<Float> levelListener;
+
+    public void setLevelListener(Consumer<Float> listener) { this.levelListener = listener; }
 
     public AudioPlayer(AudioBuffer buffer, Consumer<String> statusListener) {
         this.buffer = buffer;
@@ -59,10 +62,14 @@ public class AudioPlayer implements Runnable {
                 if (chunk == null) {
                     // Buffer kosong karena jaringan melambat atau stream dijeda
                     buffering = true;
+                    if (levelListener != null) levelListener.accept(0f);
                     notifyStatus("Buffering...");
                     continue;
                 }
 
+                if (levelListener != null) {
+                    levelListener.accept(volume <= 0.001f ? 0f : AudioBuffer.computeLevel(chunk) * volume);
+                }
                 line.write(chunk, 0, chunk.length);
             }
         } catch (LineUnavailableException e) {
@@ -70,6 +77,7 @@ public class AudioPlayer implements Runnable {
         } catch (InterruptedException ignored) {
             Thread.currentThread().interrupt();
         } finally {
+            if (levelListener != null) levelListener.accept(0f);
             closeLine();
             notifyStatus("Stopped");
         }
